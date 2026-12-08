@@ -1,6 +1,6 @@
 import styled from 'styled-components';
 import { smallOnly } from '/imports/ui/stylesheets/styled-components/breakpoints';
-import { smPaddingX, smPaddingY, barsPadding } from '/imports/ui/stylesheets/styled-components/general';
+import { smPaddingX, barsPadding } from '/imports/ui/stylesheets/styled-components/general';
 import {
   colorWhite,
   btnDefaultBg,
@@ -18,6 +18,12 @@ const ActionsBar = styled.div`
   flex-direction: row;
   align-items: center;
   height: 100%;
+
+  @media ${smallOnly} {
+    width: max-content;
+    margin-inline: auto;
+    gap: ${smPaddingX};
+  }
 
   @media (pointer: coarse) {
     .bbb-button--circle > .bbb-button__icon {
@@ -40,26 +46,16 @@ const ItemsGroup = `
   flex-grow: 1;
   flex-shrink: 1;
   gap: ${smPaddingX};
+
+  @media ${smallOnly} {
+    display: contents;
+  }
 `;
 
 const Left = styled.div`
   ${ItemsGroup}
   flex-basis: 0;
   justify-content: flex-start;
-  > *:not(span) {
-    @media ${smallOnly} {
-      margin: 0 ${smPaddingY};
-    }
-  }
-  @media ${smallOnly} {
-    bottom: ${smPaddingX};
-    left: ${smPaddingX};
-    right: auto;
-    [dir="rtl"] & {
-      left: auto;
-      right: ${smPaddingX};
-    }
-  }
 `;
 
 const Center = styled.div`
@@ -76,11 +72,6 @@ const Right = styled.div`
     right: auto;
     left: ${smPaddingX};
   }
-  @media ${smallOnly} {
-    right: 0;
-    left: 0;
-    display: contents;
-  }
   height: 100%;
 `;
 
@@ -95,10 +86,9 @@ const PresentationButtonsWrapper = styled.div`
 
   @media ${smallOnly} {
     height: 2.5rem;
-    margin-left: ${smPaddingX};
-    [dir="rtl"] & {
-      margin-left: 0;
-      margin-right: ${smPaddingX};
+
+    &:empty {
+      display: none;
     }
   }
 
@@ -157,6 +147,12 @@ const Separator = styled.div`
 const Gap = styled.div`
   display: flex;
   gap: .5rem;
+
+  @media ${smallOnly} {
+    &:empty {
+      display: none;
+    }
+  }
 `;
 
 export default {
