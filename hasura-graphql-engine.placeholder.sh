@@ -44,6 +44,17 @@ done > SHA256SUMS.used
 test "$(wc -l < SHA256SUMS.used)" -eq "$(set -- $FILES; echo $#)"
 sha256sum -c SHA256SUMS.used
 
+# FT: engine with the cache of validated subscriptions (bigbluebutton/hasura-graphql-engine#9), built
+# by the CI of that PR (run 49874304146, commit 172c1ebe6) on top of this same release. The CI
+# artifact needs a GitHub login to download, so the build machine keeps a copy.
+# Remove when a release with the PR is out.
+if [ "$ARCH" = amd64 ]; then
+  FT_ENGINE_SHA256=653a1e73eb537fc66e0a42b5314f7041244314ae0ba6eb08c8bb0115a866f39b
+  cp "${FT_HASURA_ENGINE:-$HOME/hasura-ft/hasura-graphql-engine-noble-amd64-pr9}" hasura-graphql-engine-noble-amd64
+  echo "$FT_ENGINE_SHA256  hasura-graphql-engine-noble-amd64" | sha256sum -c -
+  TAG="$TAG+pr9"
+fi
+
 chmod 0755 $EXECUTABLES
 chmod 0644 hasura-licenses.txt
 echo "$TAG" > RELEASE
