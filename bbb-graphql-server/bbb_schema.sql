@@ -2703,3 +2703,43 @@ WHERE attrelid IN (
 )
 AND (attname ~ 'Id$' or attname in ('sessionToken', 'isModerator'))
 AND attnotnull IS FALSE; -- skip already set
+
+
+-- Tell Hasura which table changed, so it polls the live queries that read the table right away
+-- instead of waiting for the refetch interval (HASURA_GRAPHQL_LIVE_QUERIES_TABLE_NOTIFY_MIN_INTERVAL).
+-- One notification per statement that really changed rows. Postgres delivers it only after the
+-- commit, and once per transaction for each table.
+CREATE OR REPLACE FUNCTION "hasura_table_changed_trigger_func"() RETURNS TRIGGER AS $$
+DECLARE
+    has_changes boolean;
+BEGIN
+    CASE TG_OP
+        WHEN 'UPDATE' THEN
+            -- compared as text because the type json has no equality operator
+            SELECT EXISTS (SELECT n::text FROM new_rows n EXCEPT ALL SELECT o::text FROM old_rows o) INTO has_changes;
+        WHEN 'INSERT' THEN
+            SELECT EXISTS (SELECT FROM new_rows) INTO has_changes;
+        WHEN 'DELETE' THEN
+            SELECT EXISTS (SELECT FROM old_rows) INTO has_changes;
+    END CASE;
+    IF has_changes THEN
+        PERFORM pg_notify('hasura_table_changed', TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME);
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Keep this at the end of the file: it covers the tables that exist at this point
+DO $$
+DECLARE
+    t regclass;
+BEGIN
+    FOR t IN
+        SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+    LOOP
+        EXECUTE format('CREATE TRIGGER "hasura_table_changed_ins_trigger" AFTER INSERT ON %s REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION "hasura_table_changed_trigger_func"()', t);
+        EXECUTE format('CREATE TRIGGER "hasura_table_changed_upd_trigger" AFTER UPDATE ON %s REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION "hasura_table_changed_trigger_func"()', t);
+        EXECUTE format('CREATE TRIGGER "hasura_table_changed_del_trigger" AFTER DELETE ON %s REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION "hasura_table_changed_trigger_func"()', t);
+    END LOOP;
+END;
+$$;
