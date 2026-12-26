@@ -215,6 +215,7 @@ func (c *Config) Validate() error {
 		key string
 		v   float64
 	}{
+		{"tick.minMs", float64(c.Tick.MinMs)},
 		{"broadcast.previewBatchMs", float64(c.Broadcast.PreviewBatchMs)},
 		{"persistence.purgeAfterMinutes", float64(c.Persistence.PurgeAfterMinutes)},
 		{"memory.pageIdleMinutes", c.Memory.PageIdleMinutes},

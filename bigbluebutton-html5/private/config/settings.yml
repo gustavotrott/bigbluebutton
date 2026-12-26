@@ -1309,7 +1309,9 @@ public:
     searchBar:
       enabled: true
   whiteboard:
-    cursorInterval: 100
+    # The user's cursor is sent to others at most this often (ms). 0: once a frame. The whiteboard
+    # server groups what it gets by its own interval (tick.minMs)
+    cursorInterval: 33
     allowInfiniteWhiteboard: false
     allowInfiniteWhiteboardInBreakouts: false
     allowInfiniteWhiteboardPanForViewers: false
@@ -1334,7 +1336,8 @@ public:
     # WebSocket path of bbb-whiteboard-server, behind the client's nginx
     socketPath: /whiteboard/ws
     # In-progress element (stroke being drawn, text being typed) sent to others at most this often
-    previewIntervalMs: 50
+    # (ms). 0: once a frame. The same as cursorInterval keeps a stroke and its cursor together
+    liveDrawingIntervalMs: 33
     # Previews of other users are dropped when they get no update for this long
     previewTimeoutMs: 2000
     reconnectInitialDelayMs: 1000

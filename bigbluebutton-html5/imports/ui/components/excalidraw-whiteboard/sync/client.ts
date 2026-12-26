@@ -103,6 +103,8 @@ export interface SyncHandlers {
   ) => void;
   /** Cursors that moved or left (own one left out); `full`: these are all of the page's cursors. */
   onCursors?: (pageId: string, moves: CursorMove[], full: boolean) => void;
+  /** A part of this user's stroke is about to go out: the cursor that drew it goes right before it. */
+  onStreamSend?: () => void;
   onPermissions: (permissions: Permissions) => void;
   onStatus: (status: ConnectionStatus, detail?: { code?: number; reason?: string }) => void;
   onError: (code: string, message: string) => void;
@@ -151,8 +153,8 @@ const DEFLATE = 'deflate';
 const CURSORS = 'cursors';
 /** onError code of a frame the client could not decode (the socket is closed with 4400). */
 const PROTOCOL_ERROR = 'protocol-error';
-/** The cadence of a stream without welcome.previewIntervalMs; the server's tick never goes below it. */
-const MIN_PREVIEW_INTERVAL_MS = 50;
+/** No send more often than this, whatever the settings: the board changes once a frame. */
+export const MIN_SEND_INTERVAL_MS = 16;
 /**
  * A stream silent this long restarts with a keyframe: the server ends a stream after
  * preview.timeoutMs (2 s) without input and ignores its later deltas.
@@ -165,12 +167,18 @@ const STREAM_REFRESH_MS = 1500;
 const KEYFRAME_REFRESH_MS = 5000;
 /**
  * Keyframes and sets take a token of the server's per socket bucket (limits.maxPreviewsPerSecond,
- * 30 by default, as many in a burst): this client spends at most this many per second, after a
+ * 60 by default, as many in a burst): this client spends at most this many per second, after a
  * burst of PREVIEW_TOKEN_BURST, so even frames bunched by the network fit and none is dropped.
  * A frame without a token waits for a later cadence, nothing is forgotten.
  */
-const PREVIEW_TOKEN_RATE = 20;
+const PREVIEW_TOKEN_RATE = 40;
 const PREVIEW_TOKEN_BURST = 10;
+/**
+ * A send is due this much short of its interval, as in Excalidraw's own collaboration: the board
+ * changes once a frame and two frames at 60 Hz are 33.3 ms, so a change around the interval goes at
+ * once instead of a frame later.
+ */
+export const SEND_EARLY_MS = 4;
 /**
  * A delta out of order is held this long before the stroke is hidden and a resync asked: after a
  * skipped tick the server sends the shared message (deltas past this reader's count) and then, in a
@@ -224,6 +232,8 @@ export interface SyncOptions {
   clientId: string;
   reconnectInitialDelayMs: number;
   reconnectMaxDelayMs: number;
+  /** A stroke is sent at most this often, and never more often than the server asks for or once a frame. */
+  liveDrawingIntervalMs?: number;
   /** Capabilities asked for in hello (spec-protocolo-saida.md 5.3); not sent when empty. */
   features?: string[];
   /** In [0, 1); Math.random by default. Injectable for tests. */
@@ -534,9 +544,9 @@ export class WhiteboardSyncClient {
     return this.serverTickMs;
   }
 
-  /** The stream cadence the server announced (welcome.previewIntervalMs with preview-delta); null without one. */
-  get previewIntervalMs(): number | null {
-    return this.previewCadenceMs;
+  /** The cadence of a stream: the setting, or the server's (welcome.previewIntervalMs) when it is longer. */
+  get previewIntervalMs(): number {
+    return Math.max(this.previewCadenceMs ?? 0, this.options.liveDrawingIntervalMs ?? 0, MIN_SEND_INTERVAL_MS);
   }
 
   /** The socket's tier from its last layer frame (M4); null without one. */
@@ -858,16 +868,12 @@ export class WhiteboardSyncClient {
     });
   }
 
-  private get streamIntervalMs(): number {
-    return Math.max(this.previewCadenceMs ?? MIN_PREVIEW_INTERVAL_MS, MIN_PREVIEW_INTERVAL_MS);
-  }
-
   /** Sends the stream's pending state now when a cadence has passed since its last frame, else later. */
   private scheduleStream(id: string): void {
     const st = this.outStreams.get(id);
     if (!st || st.timer) return;
-    const wait = st.lastFrameAt + this.streamIntervalMs - Date.now();
-    if (wait <= 0) {
+    const wait = st.lastFrameAt + this.previewIntervalMs - Date.now();
+    if (wait <= SEND_EARLY_MS) {
       this.cadence(id);
       return;
     }
@@ -876,7 +882,7 @@ export class WhiteboardSyncClient {
       st.timer = null;
       // A stream ended (and maybe restarted under the same id) meanwhile owns no timer of this one.
       if (this.outStreams.get(id) === st) this.cadence(id);
-    }, Math.min(wait, this.streamIntervalMs));
+    }, Math.min(wait, this.previewIntervalMs));
   }
 
   private cadence(id: string): void {
@@ -925,6 +931,7 @@ export class WhiteboardSyncClient {
     st.lastFrameAt = Date.now();
     st.lastWriteAt = st.lastFrameAt;
     st.lastKeyframeAt = st.lastFrameAt;
+    this.handlers.onStreamSend?.();
     this.sendOn(this.ws, JSON.stringify({ t: 'preview', pageId: st.pageId, element }));
   }
 
@@ -966,6 +973,7 @@ export class WhiteboardSyncClient {
       st.latest = element;
     }
     let wrote = false;
+    if (setNow || points.length > sentPoints.length) this.handlers.onStreamSend?.();
     if (points.length > sentPoints.length) {
       this.sendOn(this.ws, JSON.stringify({
         t: 'preview', pageId, id, from: sentPoints.length, pts: encodePoints(points, sentPoints.length),

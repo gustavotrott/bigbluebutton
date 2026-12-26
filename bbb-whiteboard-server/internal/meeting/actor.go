@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"bbb-whiteboard-server/internal/akka"
+	"bbb-whiteboard-server/internal/clock"
 	"bbb-whiteboard-server/internal/frame"
 	"bbb-whiteboard-server/internal/metrics"
 	"bbb-whiteboard-server/internal/model"
@@ -207,6 +208,14 @@ type actor struct {
 	censusAt time.Time
 	// lastTickNo is the registry's tick number of this actor's last tick (dueTickNo).
 	lastTickNo uint64
+	// quietSig, quietTimer and nextFree pace a meeting under tick.sendWhenQuiet (quiet.go).
+	quietSig   chan struct{}
+	quietTimer clock.Timer
+	// nextFree is when the messages sent so far have used up their ticks.
+	nextFree time.Time
+	// recCursors and recCursorsAt pace the cursors of the recording (cursors.go).
+	recCursors   []recordedCursors
+	recCursorsAt time.Time
 }
 
 // censusSnap is what /metrics reads of one meeting, taken on the actor.
@@ -244,6 +253,7 @@ func newActor(r *Registry, id string, access *model.Access) *actor {
 	if pr.Tick.Enabled {
 		a.tk = newTickState()
 	}
+	a.initQuiet()
 	return a
 }
 
@@ -419,8 +429,15 @@ func (a *actor) run() {
 		case m := <-a.mailbox:
 			a.handle(m)
 			a.takeCensus(false)
+			a.sendIfQuiet()
 		case <-a.persistSig:
 			a.release()
+			a.sendIfQuiet()
+		case <-a.quietSig:
+			a.sendPaced()
+		case <-a.quietC():
+			a.quietTimer = nil
+			a.sendNow()
 		case <-a.failSig:
 			if a.storageFailed.Swap(false) {
 				frame := EncodeError(CodeStorageFailed, "changes are kept and retried")
@@ -430,8 +447,13 @@ func (a *actor) run() {
 			}
 		case <-a.sideSig:
 			a.handleSide()
+			a.sendIfQuiet()
 		case <-a.tickSig:
-			if a.tk != nil {
+			a.recordCursors()
+			if a.tk != nil && a.quietSig != nil {
+				a.quietTick()
+				a.takeCensus(false)
+			} else if a.tk != nil {
 				a.beforeTick()
 				now := a.reg.tickNo.Load()
 				a.onTick(dueTickNo(a.lastTickNo, now, a.reg.opts.Protocol.Tiers.ViewerPreviewEvery))

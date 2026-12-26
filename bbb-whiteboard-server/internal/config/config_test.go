@@ -93,7 +93,7 @@ func TestDefaultsAreTheNodeValuesButTheMeasuredOnes(t *testing.T) {
 		{"limits.maxCommitsPerSecond", c.Limits.MaxCommitsPerSecond, 20},
 		{"limits.pageChunkSize", c.Limits.PageChunkSize, 500},
 		{"limits.previewMaxBufferedBytes", c.Limits.PreviewMaxBufferedBytes, 1048576},
-		{"limits.maxPreviewsPerSecond", c.Limits.MaxPreviewsPerSecond, 30},
+		{"limits.maxPreviewsPerSecond", c.Limits.MaxPreviewsPerSecond, 60},
 		{"limits.maxBufferedBytes", c.Limits.MaxBufferedBytes, 33554432},
 		{"persistence.retryDelayMs", c.Persistence.RetryDelayMs, 1000},
 		{"persistence.maxQueuedRows", c.Persistence.MaxQueuedRows, 50000},

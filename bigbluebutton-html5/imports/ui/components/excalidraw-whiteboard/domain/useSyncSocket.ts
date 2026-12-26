@@ -27,6 +27,8 @@ export interface SyncHandlers {
     pageId: string, elements: WireElement[], ended: string[], finished: string[], authors: Map<string, string>,
   ): void;
   onCursors(pageId: string, moves: CursorMove[], full: boolean): void;
+  /** A part of this user's stroke is about to go out. */
+  onStreamSend(): void;
   /** The tab was hidden: the durable change that ends the previews shown (null when none). */
   onHidden(): SceneOp<SceneElement> | null;
   /** The tab is shown again. */
@@ -53,6 +55,7 @@ export default function useSyncSocket(o: {
     socketPath: string;
     reconnectInitialDelayMs: number;
     reconnectMaxDelayMs: number;
+    liveDrawingIntervalMs: number;
     features?: string[];
   };
   pages: { subscribed(): string | null };
@@ -89,6 +92,7 @@ export default function useSyncSocket(o: {
       clientId: `${userId}-${randomId()}`,
       reconnectInitialDelayMs: s.reconnectInitialDelayMs,
       reconnectMaxDelayMs: s.reconnectMaxDelayMs,
+      liveDrawingIntervalMs: s.liveDrawingIntervalMs,
       // A settings.yml without the key (or with a scalar) asks for nothing.
       features: Array.isArray(s.features) ? s.features.filter((f) => typeof f === 'string') : [],
       diagnostics: diagnostics ?? undefined,
@@ -105,6 +109,7 @@ export default function useSyncSocket(o: {
         handlersRef.current.onPreviewFrame(pageId, elements, ended, finished, authors);
       },
       onCursors: (pageId, moves, full) => handlersRef.current.onCursors(pageId, moves, full),
+      onStreamSend: () => handlersRef.current.onStreamSend(),
       onPermissions: (next) => setPermissions(next),
       onStatus: (next) => {
         setStatus(next);

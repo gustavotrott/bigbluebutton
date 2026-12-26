@@ -103,7 +103,7 @@ export interface ExcalidrawWhiteboardProps {
   isRTL: boolean;
   settings: {
     socketPath: string;
-    previewIntervalMs: number;
+    liveDrawingIntervalMs: number;
     previewTimeoutMs: number;
     reconnectInitialDelayMs: number;
     reconnectMaxDelayMs: number;
@@ -275,6 +275,7 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
       pageId, elements, ended, finished, authors,
     ),
     onCursors: cursors.onCursors,
+    onStreamSend: cursors.sendWithStroke,
     onHidden: () => {
       laser.hide();
       return previews.takeShownRestore();
@@ -365,7 +366,7 @@ const ExcalidrawWhiteboard: React.FC<ExcalidrawWhiteboardProps> = (props) => {
         />
       </ReactProfiling>
       <ReactProfiling id="RemoteCursors" diagnostics={diagnostics}>
-        <RemoteCursors ref={cursorsRef} cursors={remoteCursors} />
+        <RemoteCursors ref={cursorsRef} cursors={remoteCursors} intervalMs={cursorIntervalMs} />
       </ReactProfiling>
       {canWrite && isToolbarVisible && (
         <ReactProfiling id="Toolbar" diagnostics={diagnostics}>

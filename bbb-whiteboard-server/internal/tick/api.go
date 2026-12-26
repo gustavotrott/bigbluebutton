@@ -29,13 +29,15 @@ type Settings struct {
 	// SliceSockets is parsed for compatibility; the Go server does not slice a tick (each meeting's
 	// tick runs on its own actor, nothing waits behind it on one thread).
 	SliceSockets int
+	// SendWhenQuiet sends a change at once when the meeting sent nothing for a tick.
+	SendWhenQuiet bool
 }
 
 // SettingsFrom reads config.Tick.
 func SettingsFrom(c config.Tick) Settings {
 	return Settings{
 		Enabled: c.Enabled, MinMs: c.MinMs, MaxMs: c.MaxMs, TargetLoad: c.TargetLoad,
-		InitialFrameUs: float64(c.InitialFrameUs), SliceSockets: c.SliceSockets,
+		InitialFrameUs: float64(c.InitialFrameUs), SliceSockets: c.SliceSockets, SendWhenQuiet: c.SendWhenQuiet,
 	}
 }
 
@@ -72,6 +74,20 @@ func NewClock(s Settings, now time.Time) *Clock {
 // TickMs is the current tick length (welcome.tickMs).
 func (c *Clock) TickMs() int { return c.steps[c.index] }
 
+// IdleMs is the period of the clock while the tick is 0 (tick.minMs: 0, what comes is sent at once):
+// the streams without input still have to end, and the load to be measured.
+const IdleMs = 33
+
+// LoopMs is the period the clock runs at: TickMs, or IdleMs for 0.
+func (c *Clock) LoopMs() int { return loopMs(c.TickMs()) }
+
+func loopMs(tickMs int) int {
+	if tickMs <= 0 {
+		return IdleMs
+	}
+	return tickMs
+}
+
 // FrameUs is the EWMA of the emission time per frame, in microseconds.
 func (c *Clock) FrameUs() float64 { return c.cost }
 
@@ -98,7 +114,7 @@ func (c *Clock) Update(sockets int, now time.Time) int {
 	if c.index < len(c.steps)-1 && target > float64(c.steps[c.index+1]) {
 		c.index++
 		c.lastStepAt = now
-	} else if c.index > 0 && target < downFactor*float64(c.steps[c.index-1]) {
+	} else if c.index > 0 && target < downFactor*float64(loopMs(c.steps[c.index-1])) {
 		c.index--
 		c.lastStepAt = now
 	}

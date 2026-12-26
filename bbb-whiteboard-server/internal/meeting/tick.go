@@ -460,7 +460,7 @@ type tickWork struct {
 func (w *tickWork) built(start time.Time) { w.build += time.Since(start) }
 
 // onTick is one tick of the meeting (Ticker.onTimer and run for this meeting).
-func (a *actor) onTick(tickNo uint64) {
+func (a *actor) onTick(tickNo uint64) bool {
 	started := time.Now()
 	h := a.hub
 	// Held for the drain and the plan only: runTick unlocks it before the texts are built,
@@ -521,15 +521,17 @@ func (a *actor) onTick(tickNo uint64) {
 	h.resyncs = nil
 	if a.tk.empty() {
 		h.mu.Unlock()
-		return
+		return false
 	}
 	frames := a.runTick(tickNo, viewerDue)
 	if a.recorded && a.reg.opts.PublishCommits {
 		for i, t := range moved {
-			a.publishCursors(movedPages[i], t.all)
+			a.keepForRecording(movedPages[i], t.all)
 		}
+		a.recordCursors()
 	}
 	a.reg.reportTick(started, time.Now(), frames)
+	return true
 }
 
 // runTick takes the pending state and queues it; returns the messages queued. Called with the hub's

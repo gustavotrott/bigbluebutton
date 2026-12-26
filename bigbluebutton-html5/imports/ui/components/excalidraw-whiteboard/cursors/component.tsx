@@ -24,7 +24,11 @@ const place = (at: { x: number; y: number }) => `translate(${at.x}px, ${at.y}px)
  * from a hash of the user id. A move changes only the transform of its element; React renders when a
  * cursor comes or goes.
  */
-const RemoteCursors = forwardRef<CursorsHandle, { cursors: CursorItem[] }>(({ cursors }, ref) => {
+const RemoteCursors = forwardRef<CursorsHandle, {
+  cursors: CursorItem[];
+  /** How often a moving cursor comes, about: each move is animated for that long. */
+  intervalMs: number;
+}>(({ cursors, intervalMs }, ref) => {
   const layerRef = useRef<HTMLDivElement>(null);
   const placesRef = useRef(new Map<string, { x: number; y: number }>());
   const nodesRef = useRef(new Map<string, HTMLDivElement>());
@@ -69,7 +73,7 @@ const RemoteCursors = forwardRef<CursorsHandle, { cursors: CursorItem[] }>(({ cu
 
   return (
     <Styled.Viewport aria-hidden>
-      <Styled.Layer ref={layerRef}>
+      <Styled.Layer ref={layerRef} style={{ '--wb-cursor-interval': `${intervalMs}ms` } as React.CSSProperties}>
         {cursors.filter((cursor) => placesRef.current.has(cursor.userId)).map((cursor) => (
           <Styled.Cursor
             key={cursor.userId}

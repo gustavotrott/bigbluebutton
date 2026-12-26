@@ -1,23 +1,35 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { CursorsHandle } from '../cursors/component';
 import type { CurrentPage } from '../queries';
+import { MIN_SEND_INTERVAL_MS, SEND_EARLY_MS } from '../sync/client';
 import type { CursorMove, WhiteboardSyncClient } from '../sync/client';
 
 export interface Cursors {
   /** Where this user points on a page (scene units); sent at most once per interval. */
   publish(pageId: string, x: number, y: number): void;
+  /** A part of this user's stroke is about to go out: the cursor goes with it. */
+  sendWithStroke(): void;
   /** This user's pointer left the board. */
   leave(): void;
   /** Cursors of others from the socket. */
   onCursors(pageId: string, moves: CursorMove[], full: boolean): void;
 }
 
-/** Last call wins, at most one call per `interval` ms, and the last one is never lost. */
-function throttleLatest<A extends unknown[]>(fn: (...args: A) => void, interval: number) {
+/** How long past its interval a cursor waits for the stroke it draws, or for a newer place: half a frame. */
+const SEND_LATE_MS = 8;
+
+/**
+ * Last call wins, at most one call per `interval()` ms, and the last one is never lost. A call around
+ * the interval goes at once. After `flush` (a stroke went out) the calls wait for the next one, so
+ * the cursor and the stroke leave together; without one they go a little later on their own.
+ */
+function throttleLatest<A extends unknown[]>(fn: (...args: A) => void, interval: () => number) {
   let last = 0;
+  let flushedAt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending: A | null = null;
   const run = () => {
+    if (timer) clearTimeout(timer);
     timer = null;
     if (!pending) return;
     const args = pending;
@@ -27,8 +39,15 @@ function throttleLatest<A extends unknown[]>(fn: (...args: A) => void, interval:
   };
   const throttled = (...args: A) => {
     pending = args;
-    if (timer) return;
-    timer = setTimeout(run, Math.max(0, last + interval - Date.now()));
+    const now = Date.now();
+    const late = interval() + SEND_LATE_MS;
+    if (now - last >= interval() - SEND_EARLY_MS && now - flushedAt >= late) run();
+    // Bounded: a clock set back must not hold the cursor for long.
+    else if (!timer) timer = setTimeout(run, Math.min(late, Math.max(0, last + late - now)));
+  };
+  throttled.flush = () => {
+    flushedAt = Date.now();
+    run();
   };
   throttled.cancel = () => {
     if (timer) clearTimeout(timer);
@@ -59,7 +78,7 @@ export default function useCursors(o: {
   const send = useMemo(() => throttleLatest((pageId: string, x: number, y: number) => {
     onPageRef.current = pageId;
     client()?.cursor(pageId, { x, y });
-  }, intervalMs), []);
+  }, () => Math.max(intervalMs, client()?.tickMs ?? 0, MIN_SEND_INTERVAL_MS)), []);
   const leave = () => {
     send.cancel();
     const pageId = onPageRef.current;
@@ -80,6 +99,7 @@ export default function useCursors(o: {
 
   return {
     publish: send,
+    sendWithStroke: send.flush,
     leave,
     onCursors: (pageId, moves, full) => {
       const places = (!full && placesRef.current.get(pageId)) || new Map<string, CursorMove>();

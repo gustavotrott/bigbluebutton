@@ -81,6 +81,7 @@ func (h *hub) page(pageID string) *preview.PagePreviews[*peerState] {
 
 // touch marks the page's streams changed. Under mu.
 func (h *hub) touch(pageID string, now time.Time) {
+	h.wakeUp()
 	if _, ok := h.touched[pageID]; ok {
 		return
 	}
@@ -259,5 +260,12 @@ func (h *hub) dropPage(pageID string) {
 				break
 			}
 		}
+	}
+}
+
+// wakeUp says that something waits for the next tick (wake never blocks).
+func (h *hub) wakeUp() {
+	if h.wake != nil {
+		h.wake()
 	}
 }
