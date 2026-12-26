@@ -589,8 +589,9 @@ func (a *actor) runTick(tickNo uint64, viewerDue bool) int {
 		w.pages[pageID] = pw
 		w.order = append(w.order, pageID)
 	}
-	// The guard of M6-SPEC section 1.1 item 2: elements are released only after their flush.
-	if highest > a.sentSeq && highest > a.persisted() {
+	// The guard of M6-SPEC section 1.1 item 2: elements are released only after their flush (or their
+	// merge, with DeliverBeforeCommit).
+	if highest > a.sentSeq && highest > a.sendable() {
 		metrics.UnpersistedAnnounce.Inc()
 	}
 	a.sentSeq = highest
@@ -1532,9 +1533,9 @@ type tickMessages struct {
 // buildTick is the socket's messages of this tick, in the order of INTERFACES.md section 5.
 func (a *actor) buildTick(w *tickWork, pl *tickPlan, ts int64, cplan *compress.Plan) tickMessages {
 	ps := pl.ps
-	persisted := a.persisted()
+	sendable := a.sendable()
 	for _, it := range pl.personal {
-		if it.kind == tick.KindPage && it.complete && it.seq > persisted {
+		if it.kind == tick.KindPage && it.complete && it.seq > sendable {
 			metrics.UnpersistedAnnounce.Inc()
 		}
 	}

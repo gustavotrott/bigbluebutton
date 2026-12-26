@@ -11,8 +11,9 @@ import (
 )
 
 // DefaultYAML is the embedded default.yml. It differs from the Node file only in values:
-// persistence.flushIntervalMs 20, persistence.flushMaxRows 500, memory.enabled true, and the output
+// persistence.flushIntervalMs 2000, persistence.flushMaxRows 500, memory.enabled true, and the output
 // protocol on (lifecycle, tick and tiers enabled, compress.mode shared, every capability offered).
+// persistence.deliverBeforeCommit is a key of the Go server only.
 //
 //go:embed default.yml
 var DefaultYAML []byte
@@ -81,12 +82,15 @@ type Limits struct {
 
 // Persistence is the group commit and the purge.
 type Persistence struct {
-	FlushIntervalMs      int `yaml:"flushIntervalMs"`
-	FlushMaxRows         int `yaml:"flushMaxRows"`
-	RetryDelayMs         int `yaml:"retryDelayMs"`
-	MaxQueuedRows        int `yaml:"maxQueuedRows"`
-	PurgeAfterMinutes    int `yaml:"purgeAfterMinutes"`
-	PurgeIntervalSeconds int `yaml:"purgeIntervalSeconds"`
+	// DeliverBeforeCommit: elements and acks leave from memory and Postgres is written behind them;
+	// false sends nothing before its COMMIT (flushIntervalMs should be about 20 then).
+	DeliverBeforeCommit  bool `yaml:"deliverBeforeCommit"`
+	FlushIntervalMs      int  `yaml:"flushIntervalMs"`
+	FlushMaxRows         int  `yaml:"flushMaxRows"`
+	RetryDelayMs         int  `yaml:"retryDelayMs"`
+	MaxQueuedRows        int  `yaml:"maxQueuedRows"`
+	PurgeAfterMinutes    int  `yaml:"purgeAfterMinutes"`
+	PurgeIntervalSeconds int  `yaml:"purgeIntervalSeconds"`
 }
 
 // Events is what is reported to akka-apps.

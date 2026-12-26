@@ -176,8 +176,12 @@ type actor struct {
 	backlog    []akka.Message
 	forwarding bool
 
-	peers     []*peerState
-	sentSeq   int64
+	peers   []*peerState
+	sentSeq int64
+	// lostFrom and lostTo are the gap of a meeting loaded again with DeliverBeforeCommit: a client
+	// whose seq is in (lostFrom, lostTo] saw changes a crashed process never saved. Both 0: no gap.
+	lostFrom  int64
+	lostTo    int64
 	releases  []releaseEntry
 	pageLoads map[string][]*loadJob
 	ending    bool
@@ -721,8 +725,17 @@ func (a *actor) persisted() int64 {
 	return a.board.LastSeq()
 }
 
-// announced is min(lastSeq, persistedSeq): never a seq Postgres does not have.
-func (a *actor) announced() int64 { return min(a.board.LastSeq(), a.persisted()) }
+// sendable is the highest seq that may leave: the board's with DeliverBeforeCommit, else the
+// committed one.
+func (a *actor) sendable() int64 {
+	if a.reg.opts.DeliverBeforeCommit {
+		return a.board.LastSeq()
+	}
+	return a.persisted()
+}
+
+// announced is min(lastSeq, sendable): without DeliverBeforeCommit never a seq Postgres does not have.
+func (a *actor) announced() int64 { return min(a.board.LastSeq(), a.sendable()) }
 
 func (a *actor) process(ps *peerState, in Inbound) {
 	if in.Reply != nil {
@@ -981,18 +994,32 @@ func (a *actor) sendPage(ps *peerState, pageID string, since float64, hasSince b
 	if answer.Full && label != model.AnswerRequested {
 		metrics.FullResync.WithLabelValues(label).Inc()
 	}
+	// The seq the answer says it is at.
+	shown := seq
+	lost := hasSince && since > float64(a.lostFrom) && since < float64(a.lostTo)
+	if lost {
+		// The client holds changes a crashed process sent and never saved, newer than what is here by
+		// their versions. A full answer below its seq makes this copy win over them, as for any server
+		// that lost writes; the next elements frame takes the client's seq past the gap.
+		answer = model.Answer{Full: true, Reason: model.AnswerAhead}
+		shown = a.lostFrom
+		mode, label = "full", model.AnswerAhead
+	}
 	var elements []model.Stored
 	var texts *chunkTexts
 	switch {
 	case answer.Empty:
 	case answer.Full:
 		elements, texts = a.snapshot(ps, pageID, seq)
+		if lost {
+			texts = nil // the shared texts say seq
+		}
 	default:
 		elements = a.board.PageSinceAt(pageID, since, ps.id.UserID, seq)
 	}
 	metrics.CatchupElements.WithLabelValues(mode).Observe(float64(len(elements)))
 	size := max(1, a.reg.opts.PageChunkSize)
-	pa := &PageAnswer{pageID: pageID, seq: seq, full: answer.Full, size: size, elements: elements, texts: texts}
+	pa := &PageAnswer{pageID: pageID, seq: shown, full: answer.Full, size: size, elements: elements, texts: texts}
 	a.board.AnswerStarted(pageID)
 	if a.tk != nil {
 		pr := a.reg.opts.Protocol
@@ -1002,7 +1029,7 @@ func (a *actor) sendPage(ps *peerState, pageID string, since float64, hasSince b
 			// A chunk is the same text for every socket that sees the whole page at the same seq and
 			// from; below the board's seq the same seq and from give fewer elements after a write
 			// moved one above it, so the board's seq is in the key too.
-			if !a.access.HidesOthersFor(ps.id.UserID) {
+			if !lost && !a.access.HidesOthersFor(ps.id.UserID) {
 				from := "snapshot"
 				if !answer.Full {
 					from = strconv.FormatFloat(since, 'f', -1, 64)
@@ -1104,6 +1131,7 @@ func (a *actor) deliver(ps *peerState, pageID string, out model.CommitOutcome, s
 			return
 		}
 		a.releases = append(a.releases, releaseEntry{seq: out.Ack.Seq, pageID: pageID, origin: ps, frames: [][]byte{ack}, lateAck: out.Duplicate, receivedAt: received})
+		a.releaseNow()
 		return
 	}
 	frames := [][]byte{ack}
@@ -1127,6 +1155,14 @@ func (a *actor) deliver(ps *peerState, pageID string, out model.CommitOutcome, s
 		publish: true, publishUser: ps.id.UserID, stamp: stamp, extra: extra, receivedAt: received,
 		queuedAt: queuedAt,
 	})
+	a.releaseNow()
+}
+
+// releaseNow releases what was just merged when nothing waits for its COMMIT.
+func (a *actor) releaseNow() {
+	if a.reg.opts.DeliverBeforeCommit {
+		a.release()
+	}
 }
 
 func (a *actor) write(seq int64, written []model.Stored) {
@@ -1139,11 +1175,12 @@ func (a *actor) write(seq int64, written []model.Stored) {
 	}
 }
 
-// release sends everything the store committed, as one batch (Batcher.flush).
+// release sends everything the store committed (or merged, with DeliverBeforeCommit), as one batch
+// (Batcher.flush).
 func (a *actor) release() {
-	persisted := a.persisted()
+	sendable := a.sendable()
 	n := 0
-	for n < len(a.releases) && a.releases[n].seq <= persisted {
+	for n < len(a.releases) && a.releases[n].seq <= sendable {
 		n++
 	}
 	if n == 0 {
@@ -1151,7 +1188,7 @@ func (a *actor) release() {
 	}
 	batch := a.releases[:n:n]
 	a.releases = append([]releaseEntry(nil), a.releases[n:]...)
-	if telemetry.Default.Enabled() {
+	if telemetry.Default.Enabled() && !a.reg.opts.DeliverBeforeCommit {
 		now := time.Now()
 		for _, e := range batch {
 			if !e.queuedAt.IsZero() {
@@ -1457,6 +1494,7 @@ func (a *actor) drawPoll(ev akka.PollEvent) {
 		seq := a.board.LastSeq()
 		a.write(seq, written)
 		a.releases = append(a.releases, releaseEntry{seq: seq, pageID: ev.PageID, written: written, publish: true, publishUser: ev.RequesterID})
+		a.releaseNow()
 		a.log.Info("poll result drawn", "pageId", ev.PageID, "elements", len(written))
 	}
 	if !a.needsLoad(ev.PageID, changes) {
@@ -1492,6 +1530,9 @@ func (a *actor) end() {
 	}
 	a.peers = nil
 	a.publishView()
+	if a.persisted() < a.board.LastSeq() {
+		a.reg.deps.Store.Hurry()
+	}
 }
 
 // finishEnd completes the end once everything up to lastSeq is committed; true when the actor stops.

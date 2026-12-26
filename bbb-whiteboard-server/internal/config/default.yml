@@ -1,6 +1,6 @@
 # Defaults of bbb-whiteboard-server (this module; the debian package bbb-whiteboard-server).
 # Same keys as the Node server it replaced, so an override written for that one still reads the same.
-# The values that differ from the Node defaults: persistence.flushIntervalMs and flushMaxRows,
+# The values that differ from the Node defaults: persistence (deliverBeforeCommit, flushIntervalMs, flushMaxRows),
 # memory.enabled, and the output protocol switched on (lifecycle, tick, tiers, compress.mode shared,
 # protocol.offered): the configuration every capacity measurement of this server ran with.
 # Override in /etc/bigbluebutton/bbb-whiteboard-server.yml (unknown keys are refused).
@@ -45,8 +45,15 @@ limits:
   maxBufferedBytes: 33554432
 
 persistence:
-  # Group commit: write at most every flushIntervalMs or every flushMaxRows rows
-  flushIntervalMs: 20
+  # Elements and acks are sent from memory, without waiting for Postgres, which only keeps a copy to
+  # load a meeting again: a slow database never delays a drawing. What was drawn since the last save
+  # (up to flushIntervalMs) is lost if the process crashes; a normal stop saves everything first, and so
+  # do the end of a meeting and the export of a page. false: nothing is sent before its COMMIT; every
+  # drawing then waits up to flushIntervalMs, so set that to about 20.
+  deliverBeforeCommit: true
+  # Save at most every flushIntervalMs or every flushMaxRows rows; several versions of an element
+  # between two saves are written once
+  flushIntervalMs: 2000
   flushMaxRows: 500
   retryDelayMs: 1000
   # While Postgres is failing, commits wait in memory; past this many rows new commits are refused
@@ -65,7 +72,8 @@ log:
 
 broadcast:
   # The elements one Postgres group commit releases go out together: one frame per socket and page,
-  # then the acks (persistence.flushIntervalMs sets the pace); false sends each commit at once
+  # then the acks; false sends each commit at once. Only with tick.enabled false and
+  # persistence.deliverBeforeCommit false
   batchElements: true
   # Previews of a page are sent at most this often, the latest state of each element, one frame per
   # socket; 0 relays each preview at once
