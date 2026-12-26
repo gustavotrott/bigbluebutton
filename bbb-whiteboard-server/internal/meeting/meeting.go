@@ -277,6 +277,7 @@ func ApplySnapshot(access *model.Access, s akka.Snapshot) {
 		access.Update(u.UserID, model.UserAccessChange{Role: &role, Presenter: &presenter, WriteAccess: &write, Locked: &locked})
 	}
 	access.HideViewersAnnotation = s.HideViewersAnnotation
+	access.HideViewersCursor = s.HideViewersCursor
 	access.MultiUserWhiteboardEnabled = s.MultiUserWhiteboardEnabled
 }
 

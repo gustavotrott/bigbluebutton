@@ -40,6 +40,9 @@ limits:
   previewMaxBufferedBytes: 1048576
   # preview messages relayed per second and connection; extra previews are dropped
   maxPreviewsPerSecond: 30
+  # cursor messages per second and connection; extra moves are dropped. The client sends one every
+  # public.whiteboard.cursorInterval ms (100) while the pointer moves
+  maxCursorsPerSecond: 40
   # A socket with more than this queued (a client that does not read) is closed; the client
   # reconnects and catches up from its last sequence number
   maxBufferedBytes: 33554432
@@ -92,9 +95,10 @@ protocol:
   # intersection, in this order. Empty: everyone gets the v1 baseline (kill switch). Implemented: telemetry, hb,
   # batch (one envelope per tick, needs tick.enabled), preview-delta (incremental previews, needs tick.enabled),
   # view (view/layer/seq of the receiver tiers, needs tick.enabled and tiers.enabled), deflate (shared texts as
-  # compressed binary frames, needs tick.enabled and compress.mode shared). Default: all six, as measured;
+  # compressed binary frames, needs tick.enabled and compress.mode shared), cursors (the pointers of the users
+  # who may draw, in the same message as the drawings of the tick, needs tick.enabled). Default: all seven;
   # the client asks for them in public.excalidrawWhiteboard.features.
-  offered: [telemetry, hb, batch, preview-delta, view, deflate]
+  offered: [telemetry, hb, batch, preview-delta, view, deflate, cursors]
   # Share of sockets that report client telemetry (telemetry capability) and how often they report
   telemetrySampleRate: 0.1
   telemetryIntervalS: 30
