@@ -197,6 +197,25 @@ async function favorLocalCopiesOnTies(page: PlaywrightPage) {
   );
 }
 
+/** How late the server's frames reach the page of prepareSlowServer: room for an edit before the ack. */
+const SLOW_SERVER_MS = 600;
+
+/** The frames of the whiteboard server reach the page late, in order, as on a slow network. */
+async function delayServerFrames(page: PlaywrightPage) {
+  await page.routeWebSocket(
+    (url) => url.pathname === WHITEBOARD_SOCKET_PATH,
+    (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => server.send(message));
+      server.onMessage((message) => {
+        setTimeout(() => ws.send(message), SLOW_SERVER_MS);
+      });
+      ws.onClose((code, reason) => server.close({ code, reason }));
+      server.onClose((code, reason) => ws.close({ code, reason }));
+    },
+  );
+}
+
 /** The reconnect backoff cap of the client (30 s) plus a margin. */
 const RECONNECT_CAP_WAIT = 35000;
 
@@ -256,6 +275,47 @@ export class ExcalidrawSync extends MultiUsers {
 
   static async prepareVersionTies(page: PlaywrightPage) {
     await favorLocalCopiesOnTies(page);
+  }
+
+  static async prepareSlowServer(page: PlaywrightPage) {
+    await delayServerFrames(page);
+  }
+
+  /** The presenter draws a rectangle, stored and acked, and still selected. */
+  private async presenterRectangle() {
+    await this.modPage.waitForSelector(e.whiteboard, ELEMENT_WAIT_LONGER_TIME);
+    await this.userPage.waitForSelector(e.whiteboard, ELEMENT_WAIT_LONGER_TIME);
+    await this.modPage.waitAndClick(e.wbRectangleShape);
+    await dragAcrossWhiteboard(this.modPage, 0.3, 0.5);
+    await expectSameBoard(this.modPage, this.userPage, 1);
+    await this.modPage.page.waitForTimeout(2 * SLOW_SERVER_MS);
+  }
+
+  // The redo comes while the undo waits for its ack: the undo's answer must not delete the shape again.
+  async redoBeforeTheUndoIsAcked() {
+    await this.presenterRectangle();
+    const shape = this.modPage.page.locator(element);
+    await this.modPage.page.locator(e.wbUndo).click();
+    await expect(shape).toHaveCount(0);
+    await this.userPage.waitUntilHaveCountSelector(element, 0, ELEMENT_WAIT_LONGER_TIME);
+    await this.modPage.page.locator(e.wbRedo).click();
+    await expect(shape).toHaveCount(1);
+    await this.modPage.page.waitForTimeout(4 * SLOW_SERVER_MS);
+    await expectSameBoard(this.modPage, this.userPage, 1);
+  }
+
+  // The shape is moved and, before the ack, moved back: it stays where it started for both users.
+  async moveBackBeforeTheMoveIsAcked() {
+    await this.presenterRectangle();
+    const [before] = await boardState(this.modPage.page);
+    await this.modPage.page.keyboard.press('Shift+ArrowRight');
+    await expect
+      .poll(async () => (await boardState(this.userPage.page))[0].left, { timeout: ELEMENT_WAIT_LONGER_TIME })
+      .toBeGreaterThan(before.left);
+    await this.modPage.page.keyboard.press('Shift+ArrowLeft');
+    await this.modPage.page.waitForTimeout(4 * SLOW_SERVER_MS);
+    expect((await boardState(this.modPage.page))[0].left, 'should be back where it started').toBe(before.left);
+    await expectSameBoard(this.modPage, this.userPage, 1);
   }
 
   /** The presenter clears the page: it is empty for both users, and nothing comes back later. */

@@ -64,7 +64,7 @@ export function mergeServerElements<W extends { id: string }, S extends { id: st
   const rebased = rebaseLocalEdits(current, unique, options.previous, deps);
   const incoming = deps.fromWire(rebased);
   const incomingIds = new Set(incoming.map((el) => el.id));
-  // The server had a copy before and nothing changed here since: the new copy wins whatever the local
+  // The local edits have a base and nothing changed here since: the new copy wins whatever the local
   // version (a drag that ends where it started raises it). Reconcile alone would keep the local copy,
   // which would then be committed over the server's and bring a cleared drawing back for everyone.
   const unchangedIds = new Set(unique
