@@ -62,8 +62,11 @@ func TestDefaultsAreTheNodeValuesButTheMeasuredOnes(t *testing.T) {
 	if c.Cluster.Edges != 0 {
 		t.Errorf("cluster.edges %d, want 0 (one process)", c.Cluster.Edges)
 	}
-	if c.Persistence.FlushIntervalMs != 20 {
-		t.Errorf("persistence.flushIntervalMs %d, want 20", c.Persistence.FlushIntervalMs)
+	if !c.Persistence.DeliverBeforeCommit {
+		t.Errorf("persistence.deliverBeforeCommit false, want true")
+	}
+	if c.Persistence.FlushIntervalMs != 2000 {
+		t.Errorf("persistence.flushIntervalMs %d, want 2000", c.Persistence.FlushIntervalMs)
 	}
 	if c.Persistence.FlushMaxRows != 500 {
 		t.Errorf("persistence.flushMaxRows %d, want 500", c.Persistence.FlushMaxRows)
@@ -252,7 +255,7 @@ func TestMergeMappingsKeyByKey(t *testing.T) {
 		t.Errorf("memory.maxResidentElements %d changed by a sibling override", c.Memory.MaxResidentElements)
 	}
 	// Untouched sections are the defaults.
-	if c.Persistence.FlushIntervalMs != 20 || c.Postgres.Database != "bbb_whiteboard" {
+	if c.Persistence.FlushIntervalMs != 2000 || c.Postgres.Database != "bbb_whiteboard" {
 		t.Errorf("untouched sections changed")
 	}
 }
