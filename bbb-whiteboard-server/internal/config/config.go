@@ -153,6 +153,7 @@ type Tick struct {
 	TargetLoad     float64 `yaml:"targetLoad"`
 	InitialFrameUs int     `yaml:"initialFrameUs"`
 	SliceSockets   int     `yaml:"sliceSockets"`
+	SendWhenQuiet  bool    `yaml:"sendWhenQuiet"`
 }
 
 // Preview is the preview-delta streams (B4); parsed only.

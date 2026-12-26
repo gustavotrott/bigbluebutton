@@ -22,7 +22,7 @@ const Cursor = styled.div`
   position: absolute;
   left: 0;
   top: 0;
-  transition: transform 0.1s linear;
+  transition: transform var(--wb-cursor-interval, 33ms) linear;
 `;
 
 // Constant on-screen size whatever the zoom: the layer is scaled, each cursor scales back.

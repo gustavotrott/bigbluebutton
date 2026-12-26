@@ -14,6 +14,7 @@ package meeting
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -76,6 +77,7 @@ const maxCursorCoordinate = 1e9
 
 // changeCursor marks c changed. Under mu.
 func (h *hub) changeCursor(pageID string, p *pageCursors, c *cursor) {
+	h.wakeUp()
 	for _, x := range p.changed {
 		if x == c {
 			return
@@ -317,16 +319,47 @@ func (a *actor) refreshCursors() {
 	}
 }
 
-// publishCursors reports the moves of a tick to akka-apps for the recording: one message per page,
-// whatever the number of cursors. Only a recorded meeting needs it.
-func (a *actor) publishCursors(pageID string, list []cursorMove) {
-	body := akka.CursorsBody{PageID: pageID}
-	for _, m := range list {
-		if !m.gone {
-			body.Cursors = append(body.Cursors, akka.CursorBody{UserID: m.user, X: m.x, Y: m.y})
+// recordEvery is how often the cursors go to the recording: its player needs no more, and each move is
+// stored.
+const recordEvery = 100 * time.Millisecond
+
+// recordedCursors are the last places on a page not reported yet, in the order they came.
+type recordedCursors struct {
+	pageID string
+	list   []akka.CursorBody
+}
+
+// keepForRecording keeps the last place of each cursor of a tick for recordCursors.
+func (a *actor) keepForRecording(pageID string, moves []cursorMove) {
+	at := slices.IndexFunc(a.recCursors, func(r recordedCursors) bool { return r.pageID == pageID })
+	if at < 0 {
+		at = len(a.recCursors)
+		a.recCursors = append(a.recCursors, recordedCursors{pageID: pageID})
+	}
+	r := &a.recCursors[at]
+	for _, m := range moves {
+		if m.gone {
+			continue
+		}
+		c := akka.CursorBody{UserID: m.user, X: m.x, Y: m.y}
+		if i := slices.IndexFunc(r.list, func(x akka.CursorBody) bool { return x.UserID == m.user }); i >= 0 {
+			r.list[i] = c
+		} else {
+			r.list = append(r.list, c)
 		}
 	}
-	if len(body.Cursors) > 0 {
-		a.reg.deps.Publisher.Publish(akka.CursorsMoved, a.id, body)
+}
+
+// recordCursors reports the kept places to akka-apps for the recording, at most every recordEvery: one
+// message per page, whatever the number of cursors.
+func (a *actor) recordCursors() {
+	if len(a.recCursors) == 0 || a.now().Sub(a.recCursorsAt) < recordEvery {
+		return
 	}
+	for _, r := range a.recCursors {
+		if len(r.list) > 0 {
+			a.reg.deps.Publisher.Publish(akka.CursorsMoved, a.id, akka.CursorsBody{PageID: r.pageID, Cursors: r.list})
+		}
+	}
+	a.recCursors, a.recCursorsAt = nil, a.now()
 }
