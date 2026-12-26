@@ -63,11 +63,14 @@ export default function useRemoteApply(o: {
   ): readonly SceneElement[] => {
     const excalidraw = apiRef.current;
     if (!excalidraw) return current;
+    const { editingTextElement, resizingElement, newElement } = excalidraw.getAppState();
+    const editedIds = new Set([editingTextElement?.id, resizingElement?.id, newElement?.id]);
     return mergeWith(current, elements, options, {
       previews: previews.map(),
       clearTimer: (timer: ReturnType<typeof setTimeout>) => clearTimeout(timer),
       shadows: client()?.shadows,
       isSlide: isSlideElement,
+      isBeingEdited: (el) => editedIds.has(el.id),
       fromWire: (wire: WireElement[]) => fromWire(wire) as unknown as SceneElement[],
       reconcile: (local, incoming) => reconcileElements(
         local as Parameters<typeof reconcileElements>[0],
