@@ -93,6 +93,8 @@ type peerState struct {
 	lastLayer tiers.Tier
 	layerSet  bool
 	ts        *sockState
+	// cursorsLocked: a locked viewer under hideViewersCursor (refreshCursors keeps it).
+	cursorsLocked bool
 }
 
 func (ps *peerState) subscribe(pageID string) {
@@ -155,6 +157,8 @@ type actor struct {
 	access *model.Access
 	board  *model.Board
 	log    *slog.Logger
+	// recorded: the meeting is recorded, so its cursors are reported to akka-apps.
+	recorded bool
 
 	mailbox    chan any
 	persistSig chan struct{}
@@ -495,6 +499,7 @@ func (a *actor) handle(m any) {
 			return
 		}
 		ApplySnapshot(a.access, m.snap)
+		a.recorded = m.snap.Recorded
 		a.refreshPermissions()
 	case sweepMsg:
 		m.reply <- a.onSweep(m)
@@ -660,6 +665,7 @@ func (a *actor) onAttach(id Identity, peer Peer) *Session {
 	ps := &peerState{peer: peer, id: id, subscribed: map[string]bool{}, hidden: map[string]bool{}}
 	ps.sess = &Session{a: a, ps: ps}
 	ps.sess.tier.Store(a.tierOf(ps))
+	ps.cursorsLocked = a.access.HidesCursorsFor(id.UserID)
 	a.peers = append(a.peers, ps)
 	a.reg.peers.Add(1)
 	a.publishView()
@@ -674,6 +680,7 @@ func (a *actor) detach(ps *peerState) {
 	ps.queue = nil
 	if a.tk != nil {
 		a.tk.forget(ps)
+		a.hub.dropCursors("", ps)
 	}
 	for i, p := range a.peers {
 		if p == ps {
@@ -943,7 +950,12 @@ func (a *actor) onRowsLoaded(m loadRowsDone) {
 
 // subscribe is onSubscribe of connection.ts (the page is in memory).
 func (a *actor) subscribe(ps *peerState, m protocol.ClientMessage) {
+	need := needSome
+	if ps.subscribed[m.PageID] {
+		need = needAlways
+	}
 	ps.subscribe(m.PageID)
+	a.needCursors(ps, m.PageID, need)
 	metrics.SubscriptionsPerSocket.Observe(float64(len(ps.subs)))
 	a.publishView()
 	a.tierChanged(ps)
@@ -1423,6 +1435,7 @@ func (a *actor) refreshPermissions() {
 		}
 	}
 	a.publishView()
+	a.refreshCursors()
 }
 
 func (a *actor) onAkka(m akka.Message) {
@@ -1443,6 +1456,7 @@ func (a *actor) onAkka(m akka.Message) {
 		a.access.Update(ev.UserID, model.UserAccessChange{Locked: &v})
 	case akka.LockSettingsEvent:
 		a.access.HideViewersAnnotation = ev.HideViewersAnnotation
+		a.access.HideViewersCursor = ev.HideViewersCursor
 	case akka.JoinedEvent:
 		role, presenter, locked := ev.Role, ev.Presenter, ev.Locked
 		a.access.Update(ev.UserID, model.UserAccessChange{Role: &role, Presenter: &presenter, Locked: &locked})

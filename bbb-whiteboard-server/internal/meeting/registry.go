@@ -290,6 +290,7 @@ func (r *Registry) loadMeeting(meetingID string) (*actor, error) {
 		return nil, unavailable(err)
 	}
 	a := newActor(r, meetingID, access)
+	a.recorded = snap.Recorded
 	opts := model.BoardOptions{
 		Nonce: r.deps.Nonce,
 		Clock: func() int64 { return clock.Millis(r.deps.Clock) },

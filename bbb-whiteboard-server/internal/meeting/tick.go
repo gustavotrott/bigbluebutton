@@ -79,6 +79,7 @@ type tickPendingPage struct {
 	previews  []latestPreview
 	streams   bool
 	streamsAt time.Time
+	cursors   *cursorTick
 }
 
 type layerPending struct {
@@ -112,6 +113,8 @@ type sockState struct {
 	ackFloor  map[string]int64
 	layer     tiers.Tier
 	hasLayer  bool
+	// cursorNeeds are the pages this socket needs every cursor of (needCursors).
+	cursorNeeds map[string]cursorNeed
 	// ended are the pages whose answer was written since the last tick, in order.
 	ended []string
 }
@@ -337,6 +340,7 @@ func (a *actor) unsubscribedTick(ps *peerState, pageID string) {
 	s.unmark(pageID)
 	delete(s.tiers, pageID)
 	delete(s.covered, pageID)
+	delete(s.cursorNeeds, pageID)
 	var acks []*tItem
 	for _, it := range s.held[pageID] {
 		if it.kind == tick.KindAck {
@@ -408,6 +412,10 @@ type pageWork struct {
 	held        int
 	seqItem     *tItem
 	seqDone     bool
+	// cursors are the cursor changes, cursorItems their text for who sees every cursor and for the
+	// locked viewers.
+	cursors     *cursorTick
+	cursorItems [2]*tItem
 }
 
 type extraKey struct {
@@ -445,6 +453,7 @@ type tickWork struct {
 	build         time.Duration
 	viewerDue     bool
 	pageUnits     map[string]*pageUnit
+	cursorSets    map[string]*cursorSet
 }
 
 // built times a shared text (wb_frame_build_seconds, the build phase).
@@ -493,6 +502,15 @@ func (a *actor) onTick(tickNo uint64) {
 		}
 	}
 	h.latest, h.latestOrder = map[string]*latestPage{}, nil
+	var moved []*cursorTick
+	var movedPages []string
+	for _, pageID := range h.cursorPages {
+		if t := a.takeCursors(pageID); t != nil {
+			a.tk.page(pageID).cursors = t
+			moved, movedPages = append(moved, t), append(movedPages, pageID)
+		}
+	}
+	h.cursorPages = nil
 	for _, r := range h.resyncs {
 		if r.ps.left || !r.ps.subscribed[r.pageID] {
 			continue
@@ -506,6 +524,11 @@ func (a *actor) onTick(tickNo uint64) {
 		return
 	}
 	frames := a.runTick(tickNo, viewerDue)
+	if a.recorded && a.reg.opts.PublishCommits {
+		for i, t := range moved {
+			a.publishCursors(movedPages[i], t.all)
+		}
+	}
 	a.reg.reportTick(started, time.Now(), frames)
 }
 
@@ -531,6 +554,7 @@ func (a *actor) runTick(tickNo uint64, viewerDue bool) int {
 		pw := &pageWork{
 			pageID: pageID, released: pg.released, origins: map[*peerState]bool{}, firstAt: pg.firstAt,
 			previews: pg.previews, previewOrig: map[*peerState]bool{}, streamsAt: pg.streamsAt,
+			cursors: pg.cursors,
 		}
 		for _, r := range pg.released {
 			pw.all = append(pw.all, r.written...)
@@ -769,6 +793,12 @@ func (a *actor) plan(w *tickWork, t *tickTarget) *tickPlan {
 				elements = a.elementsFor(w, page, ps)
 			}
 		}
+		if page.cursors != nil && ps.caps.Cursors {
+			if _, waits := st.cursorNeeds[pageID]; !waits && (st.answering[pageID] > 0 || a.skips(ps)) {
+				// This change is not sent: all of them follow once the socket can take them.
+				a.needCursors(ps, pageID, needAlways)
+			}
+		}
 		if st.answering[pageID] > 0 {
 			// Behind the answer in progress; previews are not worth the wait.
 			if elements != nil {
@@ -821,6 +851,14 @@ func (a *actor) plan(w *tickWork, t *tickTarget) *tickPlan {
 		if previews != nil {
 			*into = append(*into, previews)
 		}
+		if page.cursors != nil && ps.caps.Cursors {
+			// A socket waiting for every cursor gets them below, this change included.
+			if _, waits := st.cursorNeeds[pageID]; !waits {
+				if cursors := a.cursorsFor(w, page, ps); cursors != nil {
+					*into = append(*into, cursors)
+				}
+			}
+		}
 	}
 	for _, pageID := range completedOrder {
 		if st.answering[pageID] > 0 {
@@ -855,6 +893,9 @@ func (a *actor) plan(w *tickWork, t *tickTarget) *tickPlan {
 	}
 	if len(st.keyframes) > 0 {
 		personal = a.personalKeyframes(w, ps, st, personal)
+	}
+	if len(st.cursorNeeds) > 0 {
+		personal = a.fullCursors(w, ps, st, personal)
 	}
 	if len(shared) == 0 && len(personal) == 0 && len(t.control) == 0 {
 		return nil

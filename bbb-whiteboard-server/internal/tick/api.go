@@ -114,10 +114,11 @@ const (
 	KindElements
 	KindAck
 	KindPreviews
+	KindCursors
 	KindSeq
 )
 
-// String is "page", "elements", "ack", "previews" or "seq".
+// String is "page", "elements", "ack", "previews", "cursors" or "seq".
 func (k Kind) String() string {
 	switch k {
 	case KindPage:
@@ -128,6 +129,8 @@ func (k Kind) String() string {
 		return "ack"
 	case KindPreviews:
 		return "previews"
+	case KindCursors:
+		return "cursors"
 	case KindSeq:
 		return "seq"
 	}
@@ -151,7 +154,7 @@ type Item struct {
 func (i Item) OrderKey() (Kind, string, int64) { return i.Kind, i.PageID, i.Seq }
 
 // OrderItems is orderItems of packet.ts, I1 per page: page chunks, elements by seq, acks by seq,
-// previews, seq items; pages in the order they first appear. Stable: equal seqs, chunks and previews
+// previews, cursors, seq items; pages in the order they first appear. Stable: equal seqs, chunks and previews
 // keep their input order. Returns a new slice; the input is not modified.
 func OrderItems[T Ordered](items []T) []T {
 	type entry struct {

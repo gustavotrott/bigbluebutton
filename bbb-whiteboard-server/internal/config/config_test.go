@@ -56,7 +56,7 @@ func TestDefaultsAreTheNodeValuesButTheMeasuredOnes(t *testing.T) {
 		t.Errorf("lifecycle %v tick %v tiers %v compress.mode %q, want true true true shared (the measured configuration)",
 			c.Lifecycle.Enabled, c.Tick.Enabled, c.Tiers.Enabled, c.Compress.Mode)
 	}
-	if want := []string{"telemetry", "hb", "batch", "preview-delta", "view", "deflate"}; !reflect.DeepEqual(c.Protocol.Offered, want) {
+	if want := []string{"telemetry", "hb", "batch", "preview-delta", "view", "deflate", "cursors"}; !reflect.DeepEqual(c.Protocol.Offered, want) {
 		t.Errorf("protocol.offered %v, want %v", c.Protocol.Offered, want)
 	}
 	if c.Cluster.Edges != 0 {

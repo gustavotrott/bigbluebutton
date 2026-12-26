@@ -77,6 +77,7 @@ type Limits struct {
 	PageChunkSize           int `yaml:"pageChunkSize"`
 	PreviewMaxBufferedBytes int `yaml:"previewMaxBufferedBytes"`
 	MaxPreviewsPerSecond    int `yaml:"maxPreviewsPerSecond"`
+	MaxCursorsPerSecond     int `yaml:"maxCursorsPerSecond"`
 	MaxBufferedBytes        int `yaml:"maxBufferedBytes"`
 }
 

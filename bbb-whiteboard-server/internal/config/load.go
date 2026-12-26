@@ -197,6 +197,7 @@ func (c *Config) Validate() error {
 		{"limits.maxCommitsPerSecond", c.Limits.MaxCommitsPerSecond},
 		{"limits.pageChunkSize", c.Limits.PageChunkSize},
 		{"limits.maxPreviewsPerSecond", c.Limits.MaxPreviewsPerSecond},
+		{"limits.maxCursorsPerSecond", c.Limits.MaxCursorsPerSecond},
 		{"limits.maxBufferedBytes", c.Limits.MaxBufferedBytes},
 		{"persistence.flushIntervalMs", c.Persistence.FlushIntervalMs},
 		{"persistence.flushMaxRows", c.Persistence.FlushMaxRows},
