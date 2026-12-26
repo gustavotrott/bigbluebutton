@@ -28,7 +28,7 @@ group "default" {
   targets = [
     "apps-akka", "web", "html5-client", "learning-dashboard",
     "graphql-actions", "graphql-middleware", "graphql-server",
-    "export-annotations", "shared-notes-server", "record-and-playback", "nginx",
+    "export-annotations", "shared-notes-server", "file-upload", "record-and-playback", "nginx",
     "webrtc-sfu", "webrtc-recorder", "webhooks", "playback", "init",
   ]
 }
@@ -70,6 +70,7 @@ target "web" {
   contexts = {
     java-base          = "target:_java-base"
     bbb-common-web     = "target:_bbb-common-web"
+    bbb-config         = "./bigbluebutton-config"
     slides             = "./bigbluebutton-config/slides"
     html5-config       = "./bigbluebutton-html5/private/config"
     libreoffice-assets = "./bbb-libreoffice/assets"
@@ -102,10 +103,13 @@ target "graphql-middleware" {
   context  = "./bbb-graphql-middleware"
 }
 
+# The Hasura engine and CLI come from hasura-graphql-engine.placeholder.sh, as for the external
+# components below
 target "graphql-server" {
   inherits = ["_image"]
   tags     = tags("graphql-server")
   context  = "./bbb-graphql-server"
+  contexts = { placeholders = "." }
 }
 
 target "export-annotations" {
@@ -122,6 +126,12 @@ target "shared-notes-server" {
   inherits = ["_image"]
   tags     = tags("shared-notes-server")
   context  = "./bbb-shared-notes-server"
+}
+
+target "file-upload" {
+  inherits = ["_image"]
+  tags     = tags("file-upload")
+  context  = "./bbb-file-upload"
 }
 
 target "record-and-playback" {

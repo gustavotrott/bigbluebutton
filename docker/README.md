@@ -18,10 +18,11 @@ BBB_IMAGE_REGISTRY=registry.example.com/bbb BBB_IMAGE_TAG=dev docker buildx bake
 
 Images are named `${BBB_IMAGE_REGISTRY}/bbb-<target>:${BBB_IMAGE_TAG}` (defaults
 `ghcr.io/bigbluebutton/bigbluebutton` and `latest`). `CLIENT_BUILD` sets the build id of the
-HTML5 client. `bbb-webrtc-sfu`, `bbb-webrtc-recorder`, `bbb-webhooks`, `bbb-playback` and
-`bbb-presentation-video` (in `bbb-record-and-playback`) are fetched by running their
-`*.placeholder.sh` at the repository root, the same scripts the package build runs, so the images
-and the packages build the version pinned in one place.
+HTML5 client. `bbb-webrtc-sfu`, `bbb-webrtc-recorder`, `bbb-webhooks`, `bbb-playback`,
+`bbb-presentation-video` (in `bbb-record-and-playback`) and the Hasura engine, CLI and entrypoint
+(`hasura-graphql-engine`, in `bbb-graphql-server`) are fetched by running their `*.placeholder.sh`
+at the repository root, the same scripts the package build runs, so the images and the packages
+build the version pinned in one place.
 
 CI (`.github/workflows/build-all-images.yml`) builds every image for amd64 on pull requests. On
 pushes to the develop and release branches and on tags, it builds amd64 and arm64 and pushes
@@ -47,7 +48,8 @@ commit and the dated version, `org.opencontainers.image.title` its name.
 | bbb-graphql-server | `bbb-graphql-server/` | 8085 | environment (`HASURA_GRAPHQL_*`) |
 | bbb-export-annotations | `bbb-export-annotations/` | none | environment (`REDIS_*`, `BBB_WEB_URL`, `BBB_EXPORT_ANNOTATIONS_*`), `/etc/bigbluebutton/bbb-export-annotations/production.json` |
 | bbb-shared-notes-server | `bbb-shared-notes-server/` | 8787 | environment (`SERVER_HOST`, `BBB_WEB_URL`, `REDIS_*`, `POSTGRES_*`), `/etc/bigbluebutton/bbb-shared-notes-server.yml` |
-| bbb-record-and-playback | `record-and-playback/` | none | environment (`REDIS_*`, `PLAYBACK_HOST`, `BN_NOTES_ENDPOINT`, `SHARED_SECRET`), `/etc/bigbluebutton/recording/recording.yml`, `presentation.yml`, `/etc/bigbluebutton/bbb-web.properties` |
+| bbb-file-upload | `bbb-file-upload/` | 8094 | environment (`SERVER_HOST`), `/etc/bigbluebutton/bbb-file-upload.yml` |
+| bbb-record-and-playback | `record-and-playback/` | none | environment (`REDIS_*`, `PLAYBACK_HOST`, `BN_NOTES_ENDPOINT`, `FILE_UPLOAD_ENDPOINT`, `SHARED_SECRET`), `/etc/bigbluebutton/recording/recording.yml`, `presentation.yml`, `/etc/bigbluebutton/bbb-web.properties` |
 | bbb-nginx | `docker/nginx/` | 8080, 8185 | `/etc/nginx/sites-available/`, `/usr/share/bigbluebutton/nginx/` |
 | bbb-webrtc-sfu | `docker/bbb-webrtc-sfu/` | 3008 | `/etc/bigbluebutton/bbb-webrtc-sfu/production.yml` |
 | bbb-webrtc-recorder | `docker/bbb-webrtc-recorder/` | none | `/etc/bigbluebutton/bbb-webrtc-recorder.yml` (replaces the default) |
@@ -57,6 +59,8 @@ commit and the dated version, `org.opencontainers.image.title` its name.
 
 Third-party services (Redis, PostgreSQL, LiveKit, TURN, document conversion) are not built here;
 deployments use their official images.
+
+Port 8094 of `bbb-file-upload` is an internal service port. Requests sent directly to it can read or write files for any meeting when the caller supplies the internal headers, so only nginx and trusted server-side consumers may reach it. Do not publish this port outside the deployment network.
 
 ## Image contract
 
@@ -69,8 +73,8 @@ deployments use their official images.
   file win. bbb-web's environment variables override its mounted files.
 - The entrypoint is the process, started as in its systemd unit (nginx images: the base image's).
   graphql-server uses Hasura's entrypoint, which applies the metadata before the engine starts.
-- `/var/bigbluebutton` is shared between bbb-web, record-and-playback and nginx (presentations,
-  recordings, captions, learning-dashboard reports). `/var/lib/bbb-webrtc-recorder` (recorder and
+- `/var/bigbluebutton` is shared between bbb-web, bbb-file-upload, record-and-playback and nginx (presentations,
+  uploaded files, recordings, captions, learning-dashboard reports). `/var/lib/bbb-webrtc-recorder` (recorder and
   record-and-playback) holds the recorded media; `/var/log/bigbluebutton` the recording logs.
 - bbb-init runs once before the other services, on every start or upgrade (a Kubernetes Job), as
   root. It creates the directories in these three volumes as the packages do, the roles and the
@@ -99,7 +103,7 @@ deployments use their official images.
 volumes (slides, recordings, captions, learning-dashboard reports) it serves itself from
 `/var/bigbluebutton`. It proxies to the other images by their default service names:
 - the upstreams in `/etc/nginx/conf.d/bbb-upstreams.conf`: the backends `web`,
-  `graphql-middleware`, `livekit`, `webrtc-sfu` and `shared-notes-server`, and the static apps
+  `graphql-middleware`, `livekit`, `webrtc-sfu`, `shared-notes-server` and `file-upload`, and the static apps
   `html5-client` and `learning-dashboard` (port 8080);
 - Hasura, `graphql-server`, in `sites-available/hasura-loadbalancer.conf`;
 - `playback` in `/usr/share/bigbluebutton/nginx/playback.nginx` (the compose file mounts one that
@@ -108,7 +112,7 @@ volumes (slides, recordings, captions, learning-dashboard reports) it serves its
   and answers `/bigbluebutton/api/hooks` with 502.
 
 A deployment uses these names or mounts its own files. Its own `bbb-upstreams.conf` must define
-all seven upstreams: the image's `bbb-html5.nginx` and `learning-dashboard.nginx` proxy to
+all eight upstreams: the image's `bbb-html5.nginx` and `learning-dashboard.nginx` proxy to
 `bbb-html5-client` and `bbb-learning-dashboard`, and without them nginx does not start (`host not
 found in upstream "bbb-html5-client"`).
 
@@ -158,7 +162,8 @@ counts as not set.
   `/etc/bigbluebutton/bbb-export-annotations/production.json`.
 - **bbb-record-and-playback**: `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `PLAYBACK_HOST` (the
   public domain in the playback URLs), `BN_NOTES_ENDPOINT` (the notes export of
-  bbb-shared-notes-server) and `SHARED_SECRET`, which signs the callbacks and wins over
+  bbb-shared-notes-server), `FILE_UPLOAD_ENDPOINT` (the internal endpoint from which the archive
+  worker downloads referenced uploads) and `SHARED_SECRET`, which signs the callbacks and wins over
   `securitySalt` in `bbb-web.properties`. The resque queue uses `redis_workers_*` from the files
   when they are set. Also resque's `QUEUE` and `COUNT` (preset to every queue of the two systemd
   units; docker-compose.yml runs `rap:archive` in a worker of its own, as they do).
@@ -195,5 +200,5 @@ is described in [Install with Docker Compose](../docs/docs/administration/docker
 page of the administration documentation.
 
 To run it on your own machine and replace an image with your own build (and the HTML5 client
-with the webpack dev server), see "Develop with Docker Compose" in the
+with the Vite dev server), see "Develop with Docker Compose" in the
 [development guide](../docs/docs/development/dev-guide.md).

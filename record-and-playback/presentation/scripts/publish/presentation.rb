@@ -1216,13 +1216,21 @@ def process_presentation(package_dir)
   generate_json_file(package_dir, @excalidraw_scenes_filename, excalidraw_scenes) if excalidraw
 end
 
-def process_chat_messages(events, bbb_props)
+def process_chat_messages(events, bbb_props, package_dir)
   BigBlueButton.logger.info('Processing chat events')
   # Create slides.xml and chat.
   xml = Builder::XmlMarkup.new(indent: 2)
   xml.instruct!
   xml.popcorn do
-    BigBlueButton::Events.get_chat_events(events, @meeting_start.to_i, @meeting_end.to_i, bbb_props).each do |chat|
+    chats = BigBlueButton::Events.get_chat_events(events, @meeting_start.to_i, @meeting_end.to_i, bbb_props)
+    referenced = chats.flat_map { |chat| chat[:attachments].map { |attachment| attachment['url'] } }
+    names = referenced.filter_map { |url| BigBlueButton::FileUploads.published_path(url, '') }
+    BigBlueButton::FileUploads.copy_referenced(
+      "#{@process_dir}/file-uploads",
+      "#{package_dir}/file-uploads",
+      names
+    )
+    chats.each do |chat|
       chattimeline = {
         in: (chat[:in] / 1000.0).round(1),
         id: chat[:id],
@@ -1230,7 +1238,11 @@ def process_chat_messages(events, bbb_props)
         name: chat[:sender],
         chatEmphasizedText: chat[:chatEmphasizedText],
         senderRole: chat[:senderRole],
-        message: chat[:message],
+        message: BigBlueButton::FileUploads.chat_message_html(
+          chat[:attachments],
+          chat[:message],
+          "/presentation/#{@meeting_id}/file-uploads/"
+        ),
         replyToMessageId: chat[:replyToMessageId],
         lastEditedTimestamp: chat[:lastEditedTimestamp],
         target: 'chat',
@@ -1596,7 +1608,7 @@ begin
         calculate_record_events_offset
 
         # Write slides.xml to file
-        slides_doc = process_chat_messages(@doc, bbb_props)
+        slides_doc = process_chat_messages(@doc, bbb_props, package_dir)
         File.open("#{package_dir}/slides_new.xml", 'w') { |f| f.puts slides_doc.target! }
 
         process_presentation(package_dir)

@@ -26,6 +26,7 @@ bbb-livekit
 bbb-mkclean
 bbb-shared-notes-server
 bbb-whiteboard-server
+bbb-file-upload
 bbb-playback
 bbb-playback-presentation
 bbb-record-core

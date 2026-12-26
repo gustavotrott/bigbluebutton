@@ -23,7 +23,7 @@ const Profiled: React.FC<ReactProfilingProps & { diagnostics: WhiteboardDiagnost
 
 /**
  * The render durations of a subtree of the board, for the diagnostics. React reports them only in its
- * profiling build (webpack REACT_PROFILING=1 aliases react-dom to react-dom/profiling); in the normal
+ * profiling build (REACT_PROFILING=1 in vite.config.mjs aliases react-dom to react-dom/profiling); in the normal
  * build a <Profiler> never calls back. With the diagnostics off there is no Profiler at all: the
  * children as they are. The diagnostics are fixed for the life of the board, so the two never swap.
  */

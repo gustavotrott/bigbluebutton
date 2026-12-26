@@ -6,7 +6,7 @@ import { MultiUsers } from '../user/multiusers';
 
 // React render durations of the Excalidraw whiteboard's subtrees in the client diagnostics
 // (public.excalidrawWhiteboard.diagnostics). React reports them only in its profiling build: the client
-// built with REACT_PROFILING=1 (webpack aliases react-dom to react-dom/profiling). Each test needs its
+// built with REACT_PROFILING=1 (vite.config.mjs aliases react-dom to react-dom/profiling). Each test needs its
 // build: REACT_PROFILING_BUILD=1 against the profiling build, NORMAL_BUILD_CHECK=1 against the normal one.
 
 const DIAGNOSTICS_ON = { public: { excalidrawWhiteboard: { diagnostics: true } } };
